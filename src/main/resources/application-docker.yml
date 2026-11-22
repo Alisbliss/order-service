@@ -1,13 +1,44 @@
+server:
+  port: 8083
+
 spring:
+  application:
+    name: order-service
   datasource:
-    url: ${DB_URL:jdbc:postgresql://postgres-order:5432/orderdb}
-    username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:postgres}
-  security:
-    oauth2:
-      resourceserver:
-        jwt:
-          jwk-set-uri: http://auth-service:8082/.well-known/jwks.json
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.xml
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: order-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: com.innowise
+        spring.json.value.default.type: com.innowise.orderservice.kafka.event.PaymentStatusEvent
+        spring.json.use.type.headers: false
+    topic:
+      create-payment: ${KAFKA_TOPIC_CREATE_PAYMENT:create-payment}
 
 user-service:
-  url: ${USER_SERVICE_URL:http://user-service:8081}
+  url: ${USER_SERVICE_URL:http://localhost:8080}
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      userService:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+        automatic-transition-from-open-to-half-open-enabled: true
+  timelimiter:
+    instances:
+      userService:
+        timeout-duration: 3s

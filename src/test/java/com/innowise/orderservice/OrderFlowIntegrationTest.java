@@ -58,6 +58,7 @@ public class OrderFlowIntegrationTest {
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
         registry.add("spring.cache.type", () -> "none");
+        registry.add("spring.kafka.listener.auto-startup", () -> "false");
         registry.add("user-service.url", () -> "http://localhost:" + wireMock.port());
     }
 
