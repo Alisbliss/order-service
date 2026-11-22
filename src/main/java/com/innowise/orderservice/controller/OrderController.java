@@ -35,13 +35,13 @@ public class OrderController {
     private final OrderService orderService;
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN') or @orderService.isCurrentUser(#request.userEmail, authentication.principal.claims['user_id'])")
+    @PreAuthorize("hasRole('ADMIN') or @orderService.isCurrentUser(#request.userEmail, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
     public ResponseEntity<OrderResponse> create(@Valid @RequestBody OrderCreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(orderService.create(request));
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or @orderService.isOrderOwner(#id, authentication.principal.claims['user_id'])")
+    @PreAuthorize("hasRole('ADMIN') or @orderService.isOrderOwner(#id, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
     public ResponseEntity<OrderResponse> getById(@PathVariable Long id) {
         return ResponseEntity.ok(orderService.getById(id));
     }
@@ -59,13 +59,13 @@ public class OrderController {
     }
 
     @GetMapping("/user/{userId}")
-    @PreAuthorize("hasRole('ADMIN') or #userId == authentication.principal.claims['user_id']")
+    @PreAuthorize("hasRole('ADMIN') or #userId == authentication.principal.claims['userId']")
     public ResponseEntity<List<OrderResponse>> getByUserId(@PathVariable Long userId) {
         return ResponseEntity.ok(orderService.getByUserId(userId));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or @orderService.isOrderOwner(#id, authentication.principal.claims['user_id'])")
+    @PreAuthorize("hasRole('ADMIN') or @orderService.isOrderOwner(#id, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
     public ResponseEntity<OrderResponse> update(
             @PathVariable Long id,
             @Valid @RequestBody OrderUpdateRequest request) {
@@ -73,7 +73,7 @@ public class OrderController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or @orderService.isOrderOwner(#id, authentication.principal.claims['user_id'])")
+    @PreAuthorize("hasRole('ADMIN') or @orderService.isOrderOwner(#id, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         orderService.delete(id);
         return ResponseEntity.noContent().build();

@@ -6,14 +6,22 @@ spring:
     name: order-service
   datasource:
     driver-class-name: org.postgresql.Driver
+    url: ${DB_URL:jdbc:postgresql://postgres-order:5432/orderdb}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
   jpa:
     hibernate:
       ddl-auto: validate
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.xml
     enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${JWK_SET_URI:http://auth-service:8082/.well-known/jwks.json}
   kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:kafka:9092}
     consumer:
       group-id: order-service
       auto-offset-reset: earliest
@@ -27,7 +35,7 @@ spring:
       create-payment: ${KAFKA_TOPIC_CREATE_PAYMENT:create-payment}
 
 user-service:
-  url: ${USER_SERVICE_URL:http://localhost:8080}
+  url: ${USER_SERVICE_URL:http://user-service:8081}
 
 resilience4j:
   circuitbreaker:

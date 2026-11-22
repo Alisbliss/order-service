@@ -103,7 +103,7 @@ public class OrderFlowIntegrationTest {
             String role = parts[2];
             return Jwt.withTokenValue(token)
                     .header("alg", "RS256")
-                    .claim("user_id", userId)
+                    .claim("userId", userId)
                     .claim("role", role)
                     .build();
         });

@@ -27,7 +27,7 @@ spring:
       create-payment: ${KAFKA_TOPIC_CREATE_PAYMENT:create-payment}
 
 user-service:
-  url: ${USER_SERVICE_URL:http://localhost:8080}
+  url: ${USER_SERVICE_URL:http://localhost:8081}
 
 resilience4j:
   circuitbreaker:
