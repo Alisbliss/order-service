@@ -2,7 +2,7 @@ package com.innowise.orderservice.kafka;
 
 import com.innowise.orderservice.entity.Order;
 import com.innowise.orderservice.entity.OrderStatus;
-import com.innowise.orderservice.kafka.event.PaymentStatusEvent;
+import com.innowise.orderservice.kafka.event.PaymentCompletedEvent;
 import com.innowise.orderservice.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,12 +18,12 @@ public class PaymentEventConsumer {
     private final OrderRepository orderRepository;
 
     @KafkaListener(
-            topics = "${spring.kafka.topic.create-payment:create-payment}",
-            groupId = "${spring.kafka.consumer.group-id:order-service}")
+            topics = "${spring.kafka.topic.payment-events}",
+            groupId = "${spring.kafka.consumer.group-id}")
     @Transactional
-    public void onPaymentCreated(PaymentStatusEvent event) {
+    public void onPaymentCompleted(PaymentCompletedEvent event) {
         if (event == null || event.getOrderId() == null) {
-            log.warn("Received empty CREATE_PAYMENT event, skipping");
+            log.warn("Received empty PAYMENT_COMPLETED event, skipping");
             return;
         }
         OrderStatus targetStatus = mapStatus(event.getStatus());
@@ -36,7 +36,7 @@ public class PaymentEventConsumer {
                 () -> log.warn("Order {} from payment event not found", event.getOrderId()));
     }
 
-    private void applyStatus(Order order, OrderStatus targetStatus, PaymentStatusEvent event) {
+    private void applyStatus(Order order, OrderStatus targetStatus, PaymentCompletedEvent event) {
         if (order.getStatus() == OrderStatus.DELIVERED || order.getStatus() == OrderStatus.CANCELLED) {
             log.info("Order {} is in terminal status {}, ignoring payment event {}",
                     order.getId(), order.getStatus(), event.getPaymentId());

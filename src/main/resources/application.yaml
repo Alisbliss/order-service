@@ -21,10 +21,10 @@ spring:
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
         spring.json.trusted.packages: com.innowise
-        spring.json.value.default.type: com.innowise.orderservice.kafka.event.PaymentStatusEvent
+        spring.json.value.default.type: com.innowise.orderservice.kafka.event.PaymentCompletedEvent
         spring.json.use.type.headers: false
     topic:
-      create-payment: ${KAFKA_TOPIC_CREATE_PAYMENT:create-payment}
+      payment-events: ${KAFKA_TOPIC_PAYMENT_EVENTS:payment-events}
 
 user-service:
   url: ${USER_SERVICE_URL:http://localhost:8081}

@@ -1,5 +1,6 @@
 package com.innowise.orderservice.kafka.event;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -14,10 +15,11 @@ import java.time.LocalDateTime;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-public class PaymentStatusEvent {
+public class PaymentCompletedEvent {
     private String eventId;
     private String eventType;
     private String paymentId;
+    @JsonProperty("order_id")
     private Long orderId;
     private Long userId;
     private String status;
