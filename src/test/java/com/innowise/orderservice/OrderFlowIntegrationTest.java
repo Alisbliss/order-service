@@ -5,6 +5,8 @@ import com.github.tomakehurst.wiremock.client.WireMock;
 import com.innowise.orderservice.dto.OrderCreateRequest;
 import com.innowise.orderservice.dto.OrderItemCreateRequest;
 import com.innowise.orderservice.entity.Item;
+import com.innowise.orderservice.entity.Order;
+import com.innowise.orderservice.entity.OrderStatus;
 import com.innowise.orderservice.repository.ItemRepository;
 import com.innowise.orderservice.repository.OrderRepository;
 import org.junit.jupiter.api.AfterAll;
@@ -255,6 +257,41 @@ public class OrderFlowIntegrationTest {
 
         var cache = Objects.requireNonNull(cacheManager.getCache("users"));
         assertThat(cache.get("user@example.com")).isNotNull();
+    }
+
+    //graceful degradation: order is returned with a placeholder user
+    @Test
+    void getById_shouldDegradeGracefullyWhenUserServiceDown() throws Exception {
+        Order order = new Order();
+        order.setUserId(5L);
+        order.setUserEmail("user@example.com");
+        order.setStatus(OrderStatus.CREATED);
+        order.setTotalPrice(new BigDecimal("20.02"));
+        order.setDeleted(false);
+        Order saved = orderRepository.save(order);
+
+        Objects.requireNonNull(cacheManager.getCache("users")).clear();
+        WireMock.stubFor(WireMock.get(WireMock.urlPathMatching("/api/users/email/.*"))
+                .willReturn(WireMock.aResponse().withStatus(500)));
+
+        mockMvc.perform(get("/api/orders/{id}", saved.getId())
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.unavailable").value(true))
+                .andExpect(jsonPath("$.user.id").value(5));
+    }
+
+    //unknown user-404(not 503)
+    @Test
+    void create_shouldReturn404WhenUserServiceUserNotFound() throws Exception {
+        WireMock.stubFor(WireMock.get(WireMock.urlPathMatching("/api/users/email/.*"))
+                .willReturn(WireMock.aResponse().withStatus(404)));
+
+        mockMvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest())))
+                .andExpect(status().isNotFound());
     }
 
     //200-ADMIN on getAll

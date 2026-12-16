@@ -32,6 +32,17 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, "Not Found", r.getRequestURI());
     }
 
+    //client errors propagated from user-service(ignored by the circuit breaker)
+    @ExceptionHandler(feign.FeignException.NotFound.class)
+    public ResponseEntity<ErrorResponse> handleFeignNotFound(feign.FeignException.NotFound e, HttpServletRequest r) {
+        return build(HttpStatus.NOT_FOUND, "User not found", r.getRequestURI());
+    }
+
+    @ExceptionHandler(feign.FeignException.UnprocessableEntity.class)
+    public ResponseEntity<ErrorResponse> handleFeignUnprocessable(feign.FeignException.UnprocessableEntity e, HttpServletRequest r) {
+        return build(HttpStatus.UNPROCESSABLE_CONTENT, "User service rejected the request", r.getRequestURI());
+    }
+
     //422-business(empty order, quantity <= 0)
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e, HttpServletRequest r) {

@@ -13,6 +13,7 @@ import com.innowise.orderservice.entity.OrderStatus;
 import com.innowise.orderservice.exception.BusinessException;
 import com.innowise.orderservice.exception.ItemNotFoundException;
 import com.innowise.orderservice.exception.ResourceNotFoundException;
+import com.innowise.orderservice.exception.UserServiceUnavailableException;
 import com.innowise.orderservice.mapper.OrderItemMapper;
 import com.innowise.orderservice.mapper.OrderMapper;
 import com.innowise.orderservice.repository.ItemRepository;
@@ -45,6 +46,10 @@ public class OrderServiceImpl implements OrderService {
     @Transactional
     public OrderResponse create(OrderCreateRequest request) {
         UserInfoResponse user = userServiceClient.getByEmail(request.getUserEmail());
+        if (Boolean.TRUE.equals(user.getUnavailable())) {
+            throw new UserServiceUnavailableException(
+                    "Cannot create order: user info is temporarily unavailable for " + request.getUserEmail());
+        }
         Order order = orderMapper.toEntity(request);
         order.setUserId(user.getId());
         order.setUserEmail(request.getUserEmail());
@@ -116,7 +121,11 @@ public class OrderServiceImpl implements OrderService {
     public boolean isCurrentUser(String userEmail, Long userId) {
         if (userEmail == null || userId == null) return false;
         UserInfoResponse user = userServiceClient.getByEmail(userEmail);
-        return user.getId().equals(userId);
+        if (Boolean.TRUE.equals(user.getUnavailable())) {
+            throw new UserServiceUnavailableException(
+                    "Cannot verify the user: user info is temporarily unavailable for " + userEmail);
+        }
+        return userId.equals(user.getId());
     }
 
     @Override
@@ -151,6 +160,9 @@ public class OrderServiceImpl implements OrderService {
 
     private OrderResponse toResponse(Order order, UserInfoResponse user) {
         OrderResponse response = orderMapper.toResponse(order);
+        if (Boolean.TRUE.equals(user.getUnavailable())) {
+            user.setId(order.getUserId());
+        }
         response.setUser(user);
         return response;
     }

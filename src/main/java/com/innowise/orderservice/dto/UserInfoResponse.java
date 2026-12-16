@@ -22,4 +22,5 @@ public class UserInfoResponse {
     private LocalDate birthDate;
     private String email;
     private Boolean active;
+    private Boolean unavailable;
 }
