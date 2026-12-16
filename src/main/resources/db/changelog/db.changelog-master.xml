@@ -11,4 +11,5 @@
     <include file="db/changelog/changes/004-add-indexes.xml"/>
     <include file="db/changelog/changes/005-add-user-email-to-orders.xml"/>
     <include file="db/changelog/changes/006-drop-user-email-from-orders.xml"/>
+    <include file="db/changelog/changes/007-add-deleted-to-order-items.xml"/>
 </databaseChangeLog>

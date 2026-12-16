@@ -19,6 +19,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -98,13 +99,14 @@ public class OrderFlowIntegrationTest {
     @Autowired private OrderRepository orderRepository;
     @Autowired private ItemRepository itemRepository;
     @Autowired private CacheManager cacheManager;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     private String userToken;
     private Long itemId;
 
     @BeforeEach
     void setUp() {
-        orderRepository.deleteAll();
+        jdbcTemplate.execute("DELETE FROM orders");
         itemRepository.deleteAll();
         Objects.requireNonNull(cacheManager.getCache("users")).clear();
 
@@ -358,6 +360,32 @@ public class OrderFlowIntegrationTest {
                         .content("{\"status\":\"CANCELLED\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"));
+    }
+
+    //soft delete
+    @Test
+    void delete_shouldSoftDeleteOrderAndKeepItems() throws Exception {
+        Long orderId = createOrderAsUser();
+
+        mockMvc.perform(delete("/api/orders/{id}", orderId)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isNoContent());
+
+        //order is soft-deleted (no longer returned)
+        mockMvc.perform(get("/api/orders/{id}", orderId)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isNotFound());
+
+        //the order row is kept with deleted=true and its items are not physically removed
+        Boolean deleted = jdbcTemplate.queryForObject(
+                "SELECT deleted FROM orders WHERE id = ?", Boolean.class, orderId);
+        assertThat(deleted).isTrue();
+        Integer items = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM order_items WHERE order_id = ?", Integer.class, orderId);
+        assertThat(items).isEqualTo(1);
+        Boolean itemDeleted = jdbcTemplate.queryForObject(
+                "SELECT deleted FROM order_items WHERE order_id = ?", Boolean.class, orderId);
+        assertThat(itemDeleted).isTrue();
     }
 
     private Long createOrderAsUser() throws Exception {
