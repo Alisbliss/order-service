@@ -126,7 +126,7 @@ public class OrderFlowIntegrationTest {
         this.userToken = "token-5-USER";
 
         //200
-        WireMock.stubFor(WireMock.get(WireMock.urlPathMatching("/api/users/email/.*"))
+        WireMock.stubFor(WireMock.get(WireMock.urlPathMatching("/api/users/[0-9]+"))
                 .willReturn(WireMock.aResponse()
                         .withStatus(200)
                         .withHeader("Content-Type", "application/json")
@@ -142,7 +142,6 @@ public class OrderFlowIntegrationTest {
 
     private OrderCreateRequest createRequest() {
         return OrderCreateRequest.builder()
-                .userEmail("user@example.com")
                 .items(List.of(OrderItemCreateRequest.builder()
                         .itemId(itemId).quantity(2).build()))
                 .build();
@@ -167,7 +166,7 @@ public class OrderFlowIntegrationTest {
         Long orderId = objectMapper.readTree(json).get("id").asLong();
 
         //verify user-service called once
-        wireMock.verify(moreThanOrExactly(1), WireMock.getRequestedFor(WireMock.urlPathMatching("/api/users/email/.*")));
+        wireMock.verify(moreThanOrExactly(1), WireMock.getRequestedFor(WireMock.urlPathMatching("/api/users/[0-9]+")));
 
         //GET-200
         mockMvc.perform(get("/api/orders/{id}", orderId)
@@ -224,7 +223,7 @@ public class OrderFlowIntegrationTest {
         mockMvc.perform(post("/api/orders")
                         .header("Authorization", "Bearer " + userToken)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"userEmail\":\"\",\"items\":[]}"))
+                        .content("{\"items\":[]}"))
                 .andExpect(status().isBadRequest());
     }
 
@@ -239,7 +238,7 @@ public class OrderFlowIntegrationTest {
     //503 user-service unavailable (WireMock 500)
     @Test
     void create_shouldReturn503WhenUserServiceUnavailable() throws Exception {
-        WireMock.stubFor(WireMock.get(WireMock.urlPathMatching("/api/users/email/.*"))
+        WireMock.stubFor(WireMock.get(WireMock.urlPathMatching("/api/users/[0-9]+"))
                 .willReturn(WireMock.aResponse().withStatus(500)));
 
         mockMvc.perform(post("/api/orders")
@@ -267,7 +266,7 @@ public class OrderFlowIntegrationTest {
                 .andExpect(status().isCreated());
 
         var cache = Objects.requireNonNull(cacheManager.getCache("users"));
-        assertThat(cache.get("user@example.com")).isNotNull();
+        assertThat(cache.get(5L)).isNotNull();
     }
 
     //graceful degradation: order is returned with a placeholder user
@@ -275,14 +274,13 @@ public class OrderFlowIntegrationTest {
     void getById_shouldDegradeGracefullyWhenUserServiceDown() throws Exception {
         Order order = new Order();
         order.setUserId(5L);
-        order.setUserEmail("user@example.com");
         order.setStatus(OrderStatus.CREATED);
         order.setTotalPrice(new BigDecimal("20.02"));
         order.setDeleted(false);
         Order saved = orderRepository.save(order);
 
         Objects.requireNonNull(cacheManager.getCache("users")).clear();
-        WireMock.stubFor(WireMock.get(WireMock.urlPathMatching("/api/users/email/.*"))
+        WireMock.stubFor(WireMock.get(WireMock.urlPathMatching("/api/users/[0-9]+"))
                 .willReturn(WireMock.aResponse().withStatus(500)));
 
         mockMvc.perform(get("/api/orders/{id}", saved.getId())
@@ -295,7 +293,7 @@ public class OrderFlowIntegrationTest {
     //unknown user-404(not 503)
     @Test
     void create_shouldReturn404WhenUserServiceUserNotFound() throws Exception {
-        WireMock.stubFor(WireMock.get(WireMock.urlPathMatching("/api/users/email/.*"))
+        WireMock.stubFor(WireMock.get(WireMock.urlPathMatching("/api/users/[0-9]+"))
                 .willReturn(WireMock.aResponse().withStatus(404)));
 
         mockMvc.perform(post("/api/orders")

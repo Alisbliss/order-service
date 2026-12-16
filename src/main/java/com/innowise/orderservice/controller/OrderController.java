@@ -13,6 +13,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -37,9 +38,11 @@ public class OrderController {
     private final OrderService orderService;
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN') or @orderSecurity.isCurrentUser(authentication, #request.userEmail)")
-    public ResponseEntity<OrderResponse> create(@Valid @RequestBody OrderCreateRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(orderService.create(request));
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<OrderResponse> create(
+            @Valid @RequestBody OrderCreateRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(orderService.create(currentUserId(jwt), request));
     }
 
     @GetMapping("/{id}")
@@ -84,5 +87,13 @@ public class OrderController {
 
     private boolean isAdmin(Jwt jwt) {
         return jwt != null && "ADMIN".equals(jwt.getClaimAsString("role"));
+    }
+
+    private Long currentUserId(Jwt jwt) {
+        String claim = jwt.getClaimAsString("userId");
+        if (claim == null || claim.isBlank()) {
+            throw new AccessDeniedException("Token does not contain userId claim");
+        }
+        return Long.valueOf(claim);
     }
 }

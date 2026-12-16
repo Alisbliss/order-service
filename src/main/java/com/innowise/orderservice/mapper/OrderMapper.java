@@ -11,7 +11,6 @@ import com.innowise.orderservice.entity.Order;
 public interface OrderMapper {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "userId", ignore = true)
-    @Mapping(target = "userEmail", source = "userEmail")
     @Mapping(target = "status", ignore = true)
     @Mapping(target = "totalPrice", ignore = true)
     @Mapping(target = "deleted", ignore = true)

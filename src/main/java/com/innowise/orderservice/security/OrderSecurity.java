@@ -12,11 +12,6 @@ public class OrderSecurity {
 
     private final OrderService orderService;
 
-    public boolean isCurrentUser(Authentication authentication, String userEmail) {
-        Long userId = currentUserId(authentication);
-        return userId != null && orderService.isCurrentUser(userEmail, userId);
-    }
-
     public boolean isOwner(Authentication authentication, Long orderId) {
         Long userId = currentUserId(authentication);
         return userId != null && orderService.isOrderOwner(orderId, userId);

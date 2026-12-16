@@ -8,6 +8,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 @FeignClient(name = "user-service", url = "${user-service.url}")
 public interface UserClient {
 
-    @GetMapping("/api/users/email/{email}")
-    UserInfoResponse getByEmail(@PathVariable("email") String email);
+    @GetMapping("/api/users/{id}")
+    UserInfoResponse getById(@PathVariable("id") Long id);
 }

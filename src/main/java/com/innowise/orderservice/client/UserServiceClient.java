@@ -15,19 +15,19 @@ public class UserServiceClient {
     private static final Logger log = LoggerFactory.getLogger(UserServiceClient.class);
     private final UserClient userClient;
 
-    @Cacheable(value = "users", key = "#email", unless = "#result.unavailable")
-    @CircuitBreaker(name = "userService", fallbackMethod = "fallbackGetByEmail")
-    public UserInfoResponse getByEmail(String email) {
-        return userClient.getByEmail(email);
+    @Cacheable(value = "users", key = "#id", unless = "#result.unavailable")
+    @CircuitBreaker(name = "userService", fallbackMethod = "fallbackGetById")
+    public UserInfoResponse getById(Long id) {
+        return userClient.getById(id);
     }
 
-    private UserInfoResponse fallbackGetByEmail(String email, Throwable t) {
+    private UserInfoResponse fallbackGetById(Long id, Throwable t) {
         if (t instanceof FeignException.NotFound || t instanceof FeignException.UnprocessableEntity) {
             throw (FeignException) t;
         }
-        log.warn("user-service unavailable for email={}: {}", email, t.getMessage(), t);
+        log.warn("user-service unavailable for id={}: {}", id, t.getMessage(), t);
         return UserInfoResponse.builder()
-                .email(email)
+                .id(id)
                 .unavailable(true)
                 .build();
     }

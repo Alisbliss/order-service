@@ -45,15 +45,14 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional
-    public OrderResponse create(OrderCreateRequest request) {
-        UserInfoResponse user = userServiceClient.getByEmail(request.getUserEmail());
+    public OrderResponse create(Long userId, OrderCreateRequest request) {
+        UserInfoResponse user = userServiceClient.getById(userId);
         if (Boolean.TRUE.equals(user.getUnavailable())) {
             throw new UserServiceUnavailableException(
-                    "Cannot create order: user info is temporarily unavailable for " + request.getUserEmail());
+                    "Cannot create order: user info is temporarily unavailable for id " + userId);
         }
         Order order = orderMapper.toEntity(request);
-        order.setUserId(user.getId());
-        order.setUserEmail(request.getUserEmail());
+        order.setUserId(userId);
         order.setStatus(OrderStatus.CREATED);
         order.setDeleted(false);
         order.setTotalPrice(recalculateTotal(order));
@@ -67,7 +66,7 @@ public class OrderServiceImpl implements OrderService {
     public OrderResponse getById(Long id) {
         Order order = orderRepository.findById(id).orElseThrow(()
                 -> new ResourceNotFoundException("Order not found: " + id));
-        UserInfoResponse user = userServiceClient.getByEmail(order.getUserEmail());
+        UserInfoResponse user = userServiceClient.getById(order.getUserId());
         return toResponse(order, user);
     }
 
@@ -76,14 +75,14 @@ public class OrderServiceImpl implements OrderService {
     public Page<OrderResponse> getAll(LocalDateTime from, LocalDateTime to,
                               Collection<OrderStatus> statuses, Pageable pageable) {
         return orderRepository.findAll(OrderSpecification.filter(from, to, statuses), pageable)
-                .map(order -> toResponse(order, userServiceClient.getByEmail(order.getUserEmail())));
+                .map(order -> toResponse(order, userServiceClient.getById(order.getUserId())));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<OrderResponse> getByUserId(Long userId) {
         return orderRepository.findAllByUserId(userId).stream()
-                .map(order -> toResponse(order, userServiceClient.getByEmail(order.getUserEmail())))
+                .map(order -> toResponse(order, userServiceClient.getById(order.getUserId())))
                 .toList();
     }
 
@@ -109,7 +108,7 @@ public class OrderServiceImpl implements OrderService {
         }
 
         Order saved = orderRepository.save(order);
-        UserInfoResponse user = userServiceClient.getByEmail(saved.getUserEmail());
+        UserInfoResponse user = userServiceClient.getById(saved.getUserId());
         return toResponse(saved, user);
     }
 
@@ -119,17 +118,6 @@ public class OrderServiceImpl implements OrderService {
         Order order = orderRepository.findById(id).orElseThrow(()
                         -> new ResourceNotFoundException("Order not found: " + id));
         orderRepository.delete(order);
-    }
-
-    @Override
-    public boolean isCurrentUser(String userEmail, Long userId) {
-        if (userEmail == null || userId == null) return false;
-        UserInfoResponse user = userServiceClient.getByEmail(userEmail);
-        if (Boolean.TRUE.equals(user.getUnavailable())) {
-            throw new UserServiceUnavailableException(
-                    "Cannot verify the user: user info is temporarily unavailable for " + userEmail);
-        }
-        return userId.equals(user.getId());
     }
 
     @Override

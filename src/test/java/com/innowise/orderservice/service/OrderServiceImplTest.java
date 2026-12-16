@@ -55,7 +55,6 @@ class OrderServiceImplTest {
 
     private OrderCreateRequest createRequest() {
         return OrderCreateRequest.builder()
-                .userEmail("user@example.com")
                 .items(List.of(
                         OrderItemCreateRequest.builder().itemId(1L).quantity(2).build()
                 ))
@@ -83,7 +82,6 @@ class OrderServiceImplTest {
         o.setId(id);
         o.setUserId(userId);
         o.setStatus(OrderStatus.CREATED);
-        o.setUserEmail("user@example.com");
         o.setDeleted(false);
         OrderItem oi = new OrderItem();
         oi.setId(10L);
@@ -105,18 +103,17 @@ class OrderServiceImplTest {
         oi.setQuantity(2);
         mapped.setItems(new ArrayList<>(List.of(oi)));
 
-        when(userServiceClient.getByEmail("user@example.com")).thenReturn(user);
+        when(userServiceClient.getById(5L)).thenReturn(user);
         when(orderMapper.toEntity(req)).thenReturn(mapped);
         when(itemRepository.findById(1L)).thenReturn(Optional.of(item(1L, "20.02")));
         when(orderRepository.save(mapped)).thenReturn(mapped);
         OrderResponse response = new OrderResponse();
         when(orderMapper.toResponse(mapped)).thenReturn(response);
 
-        OrderResponse result = orderService.create(req);
+        OrderResponse result = orderService.create(5L, req);
 
         assertThat(result).isSameAs(response);
         assertThat(mapped.getUserId()).isEqualTo(5L);
-        assertThat(mapped.getUserEmail()).isEqualTo("user@example.com");
         assertThat(mapped.getStatus()).isEqualTo(OrderStatus.CREATED);
         assertThat(mapped.getTotalPrice()).isEqualByComparingTo("40.04");
         verify(orderRepository).save(mapped);
@@ -129,10 +126,10 @@ class OrderServiceImplTest {
         Order mapped = new Order();
         mapped.setItems(new ArrayList<>());
 
-        when(userServiceClient.getByEmail("user@example.com")).thenReturn(userInfo());
+        when(userServiceClient.getById(5L)).thenReturn(userInfo());
         when(orderMapper.toEntity(req)).thenReturn(mapped);
 
-        assertThatThrownBy(() -> orderService.create(req))
+        assertThatThrownBy(() -> orderService.create(5L, req))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("at least one item");
         verify(orderRepository, never()).save(any());
@@ -147,11 +144,11 @@ class OrderServiceImplTest {
         oi.setQuantity(1);
         mapped.setItems(new ArrayList<>(List.of(oi)));
 
-        when(userServiceClient.getByEmail("user@example.com")).thenReturn(userInfo());
+        when(userServiceClient.getById(5L)).thenReturn(userInfo());
         when(orderMapper.toEntity(req)).thenReturn(mapped);
         when(itemRepository.findById(99L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> orderService.create(req))
+        assertThatThrownBy(() -> orderService.create(5L, req))
                 .isInstanceOf(ResourceNotFoundException.class)
                 .hasMessageContaining("Item not found: 99");
     }
@@ -165,10 +162,10 @@ class OrderServiceImplTest {
         oi.setQuantity(0);
         mapped.setItems(new ArrayList<>(List.of(oi)));
 
-        when(userServiceClient.getByEmail("user@example.com")).thenReturn(userInfo());
+        when(userServiceClient.getById(5L)).thenReturn(userInfo());
         when(orderMapper.toEntity(req)).thenReturn(mapped);
 
-        assertThatThrownBy(() -> orderService.create(req))
+        assertThatThrownBy(() -> orderService.create(5L, req))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("Quantity must be positive");
     }
@@ -181,12 +178,12 @@ class OrderServiceImplTest {
         OrderResponse response = new OrderResponse();
 
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
-        when(userServiceClient.getByEmail("user@example.com")).thenReturn(user);
+        when(userServiceClient.getById(5L)).thenReturn(user);
         when(orderMapper.toResponse(order)).thenReturn(response);
         OrderResponse result = orderService.getById(1L);
 
         assertThat(result).isSameAs(response);
-        verify(userServiceClient).getByEmail("user@example.com");
+        verify(userServiceClient).getById(5L);
     }
 
     @Test
@@ -209,7 +206,7 @@ class OrderServiceImplTest {
 
         when(orderRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), eq(pageable)))
                 .thenReturn(page);
-        when(userServiceClient.getByEmail("user@example.com")).thenReturn(user);
+        when(userServiceClient.getById(5L)).thenReturn(user);
         when(orderMapper.toResponse(order)).thenReturn(response);
 
         Page<OrderResponse> result = orderService.getAll(null, null, null, pageable);
@@ -226,7 +223,7 @@ class OrderServiceImplTest {
         OrderResponse response = new OrderResponse();
 
         when(orderRepository.findAllByUserId(5L)).thenReturn(List.of(order));
-        when(userServiceClient.getByEmail("user@example.com")).thenReturn(user);
+        when(userServiceClient.getById(5L)).thenReturn(user);
         when(orderMapper.toResponse(order)).thenReturn(response);
         List<OrderResponse> result = orderService.getByUserId(5L);
 
@@ -251,7 +248,7 @@ class OrderServiceImplTest {
         when(orderItemMapper.toEntity(any(OrderItemCreateRequest.class))).thenReturn(newOi);
         when(itemRepository.findById(1L)).thenReturn(Optional.of(item(1L, "20.02")));
         when(orderRepository.save(order)).thenReturn(order);
-        when(userServiceClient.getByEmail("user@example.com")).thenReturn(userInfo());
+        when(userServiceClient.getById(5L)).thenReturn(userInfo());
         when(orderMapper.toResponse(order)).thenReturn(new OrderResponse());
         orderService.update(1L, req, true);
 
@@ -318,7 +315,7 @@ class OrderServiceImplTest {
 
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
-        when(userServiceClient.getByEmail("user@example.com")).thenReturn(userInfo());
+        when(userServiceClient.getById(5L)).thenReturn(userInfo());
         when(orderMapper.toResponse(order)).thenReturn(new OrderResponse());
 
         orderService.update(1L, req, false);
@@ -342,7 +339,7 @@ class OrderServiceImplTest {
         when(orderItemMapper.toEntity(any(OrderItemCreateRequest.class))).thenReturn(newOi);
         when(itemRepository.findById(1L)).thenReturn(Optional.of(item(1L, "20.02")));
         when(orderRepository.save(order)).thenReturn(order);
-        when(userServiceClient.getByEmail("user@example.com")).thenReturn(userInfo());
+        when(userServiceClient.getById(5L)).thenReturn(userInfo());
         when(orderMapper.toResponse(order)).thenReturn(new OrderResponse());
 
         orderService.update(1L, req, false);
@@ -375,10 +372,10 @@ class OrderServiceImplTest {
     @Test
     void create_shouldPropagateUserServiceUnavailable() {
         OrderCreateRequest req = createRequest();
-        when(userServiceClient.getByEmail("user@example.com"))
+        when(userServiceClient.getById(5L))
                 .thenThrow(new UserServiceUnavailableException("down"));
 
-        assertThatThrownBy(() -> orderService.create(req))
+        assertThatThrownBy(() -> orderService.create(5L, req))
                 .isInstanceOf(UserServiceUnavailableException.class);
         verify(orderRepository, never()).save(any());
     }

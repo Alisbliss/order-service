@@ -12,12 +12,11 @@ import java.util.Collection;
 import java.util.List;
 
 public interface OrderService {
-    OrderResponse create(OrderCreateRequest request);
+    OrderResponse create(Long userId, OrderCreateRequest request);
     OrderResponse getById(Long id);
     Page<OrderResponse> getAll(LocalDateTime createdFrom, LocalDateTime createdTo, Collection<OrderStatus> statuses, Pageable pageable);
     List<OrderResponse> getByUserId(Long userId);
     OrderResponse update(Long id, OrderUpdateRequest request, boolean isAdmin);
     void delete(Long id);
-    boolean isCurrentUser(String userEmail, Long userId);
     boolean isOrderOwner(Long orderId, Long userId);
 }
