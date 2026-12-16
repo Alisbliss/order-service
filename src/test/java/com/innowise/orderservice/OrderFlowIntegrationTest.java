@@ -9,6 +9,8 @@ import com.innowise.orderservice.entity.Order;
 import com.innowise.orderservice.entity.OrderStatus;
 import com.innowise.orderservice.repository.ItemRepository;
 import com.innowise.orderservice.repository.OrderRepository;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -37,6 +39,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 
+import static com.github.tomakehurst.wiremock.client.WireMock.exactly;
 import static com.github.tomakehurst.wiremock.client.WireMock.moreThanOrExactly;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -75,6 +78,8 @@ public class OrderFlowIntegrationTest {
         registry.add("spring.cache.type", () -> "redis");
         registry.add("spring.kafka.listener.auto-startup", () -> "false");
         registry.add("user-service.url", () -> "http://localhost:" + wireMock.port());
+        // let the circuit breaker open after a few failures instead of the default 100 calls
+        registry.add("resilience4j.circuitbreaker.instances.userService.minimum-number-of-calls", () -> "5");
     }
 
     @BeforeAll
@@ -100,6 +105,7 @@ public class OrderFlowIntegrationTest {
     @Autowired private ItemRepository itemRepository;
     @Autowired private CacheManager cacheManager;
     @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private CircuitBreakerRegistry circuitBreakerRegistry;
 
     private String userToken;
     private Long itemId;
@@ -109,6 +115,7 @@ public class OrderFlowIntegrationTest {
         jdbcTemplate.execute("DELETE FROM orders");
         itemRepository.deleteAll();
         Objects.requireNonNull(cacheManager.getCache("users")).clear();
+        circuitBreakerRegistry.circuitBreaker("userService").reset();
 
         Item item = itemRepository.save(Item.builder()
                 .name("Mouse").price(new BigDecimal("20.02")).build());
@@ -147,6 +154,15 @@ public class OrderFlowIntegrationTest {
                 .items(List.of(OrderItemCreateRequest.builder()
                         .itemId(itemId).quantity(2).build()))
                 .build();
+    }
+
+    private Order saveOrder(Long userId) {
+        Order order = new Order();
+        order.setUserId(userId);
+        order.setStatus(OrderStatus.CREATED);
+        order.setTotalPrice(new BigDecimal("20.02"));
+        order.setDeleted(false);
+        return orderRepository.save(order);
     }
 
     //full flow
@@ -386,6 +402,96 @@ public class OrderFlowIntegrationTest {
         Boolean itemDeleted = jdbcTemplate.queryForObject(
                 "SELECT deleted FROM order_items WHERE order_id = ?", Boolean.class, orderId);
         assertThat(itemDeleted).isTrue();
+    }
+
+    //cache-miss: the first request goes to user-service
+    @Test
+    void createOrder_shouldHitUserServiceOnCacheMiss() throws Exception {
+        mockMvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest())))
+                .andExpect(status().isCreated());
+
+        wireMock.verify(exactly(1),
+                WireMock.getRequestedFor(WireMock.urlPathMatching("/api/users/[0-9]+")));
+    }
+
+    //cache-hit: the second request for the same user is served from the cache
+    @Test
+    void createOrder_shouldServeFromCacheOnCacheHit() throws Exception {
+        for (int i = 0; i < 2; i++) {
+            mockMvc.perform(post("/api/orders")
+                            .header("Authorization", "Bearer " + userToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(createRequest())))
+                    .andExpect(status().isCreated());
+        }
+
+        // two orders created, but user-service was called only once
+        wireMock.verify(exactly(1),
+                WireMock.getRequestedFor(WireMock.urlPathMatching("/api/users/[0-9]+")));
+    }
+
+    //circuit breaker: repeated failures open the breaker, then the fallback is used
+    @Test
+    void circuitBreaker_shouldOpenAfterRepeatedFailures() throws Exception {
+        Order order = saveOrder(5L);
+        WireMock.stubFor(WireMock.get(WireMock.urlPathMatching("/api/users/[0-9]+"))
+                .willReturn(WireMock.aResponse().withStatus(500)));
+
+        for (int i = 0; i < 5; i++) {
+            mockMvc.perform(get("/api/orders/{id}", order.getId())
+                            .header("Authorization", "Bearer " + userToken))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.user.unavailable").value(true));
+        }
+
+        CircuitBreaker breaker = circuitBreakerRegistry.circuitBreaker("userService");
+        assertThat(breaker.getState()).isEqualTo(CircuitBreaker.State.OPEN);
+    }
+
+    //403-USER on another user's order
+    @Test
+    void getById_shouldReturn403ForAnotherUsersOrder() throws Exception {
+        Order order = saveOrder(5L);
+        String otherUserToken = generateToken(7L, "USER");
+
+        mockMvc.perform(get("/api/orders/{id}", order.getId())
+                        .header("Authorization", "Bearer " + otherUserToken))
+                .andExpect(status().isForbidden());
+    }
+
+    //GET user/{userId}: owner-200
+    @Test
+    void getByUserId_shouldReturnOrdersForOwner() throws Exception {
+        saveOrder(5L);
+
+        mockMvc.perform(get("/api/orders/user/{userId}", 5)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$[0].userId").value(5));
+    }
+
+    //GET user/{userId}: another user-403
+    @Test
+    void getByUserId_shouldReturn403ForAnotherUser() throws Exception {
+        mockMvc.perform(get("/api/orders/user/{userId}", 7)
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+    }
+
+    //GET user/{userId}: admin-200
+    @Test
+    void getByUserId_shouldReturn200ForAdmin() throws Exception {
+        saveOrder(7L);
+        String adminToken = generateToken(1L, "ADMIN");
+
+        mockMvc.perform(get("/api/orders/user/{userId}", 7)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].userId").value(7));
     }
 
     private Long createOrderAsUser() throws Exception {
