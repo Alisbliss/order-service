@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -22,6 +23,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -29,8 +32,10 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Objects;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.moreThanOrExactly;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -52,12 +57,19 @@ public class OrderFlowIntegrationTest {
     @Container
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
 
+    @Container
+    static GenericContainer<?> redis = new GenericContainer<>("redis:7-alpine")
+            .withExposedPorts(6379)
+            .waitingFor(Wait.forListeningPort());
+
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
-        registry.add("spring.cache.type", () -> "none");
+        registry.add("spring.data.redis.host", redis::getHost);
+        registry.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
+        registry.add("spring.cache.type", () -> "redis");
         registry.add("spring.kafka.listener.auto-startup", () -> "false");
         registry.add("user-service.url", () -> "http://localhost:" + wireMock.port());
     }
@@ -83,6 +95,7 @@ public class OrderFlowIntegrationTest {
     @Autowired private ObjectMapper objectMapper;
     @Autowired private OrderRepository orderRepository;
     @Autowired private ItemRepository itemRepository;
+    @Autowired private CacheManager cacheManager;
 
     private String userToken;
     private Long itemId;
@@ -91,6 +104,7 @@ public class OrderFlowIntegrationTest {
     void setUp() {
         orderRepository.deleteAll();
         itemRepository.deleteAll();
+        Objects.requireNonNull(cacheManager.getCache("users")).clear();
 
         Item item = itemRepository.save(Item.builder()
                 .name("Mouse").price(new BigDecimal("20.02")).build());
@@ -228,6 +242,19 @@ public class OrderFlowIntegrationTest {
         mockMvc.perform(get("/api/orders")
                         .header("Authorization", "Bearer " + userToken))
                 .andExpect(status().isForbidden());
+    }
+
+    //cache:user-service response is cached
+    @Test
+    void createOrder_shouldCacheUserFromUserService() throws Exception {
+        mockMvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest())))
+                .andExpect(status().isCreated());
+
+        var cache = Objects.requireNonNull(cacheManager.getCache("users"));
+        assertThat(cache.get("user@example.com")).isNotNull();
     }
 
     //200-ADMIN on getAll
