@@ -176,16 +176,27 @@ public class OrderFlowIntegrationTest {
                 .andExpect(jsonPath("$.id").value(orderId))
                 .andExpect(jsonPath("$.user.email").value("user@example.com"));
 
-        //UPDATE-200
+        //UPDATE items while CREATED-200 (USER)
         mockMvc.perform(put("/api/orders/{id}", orderId)
                         .header("Authorization", "Bearer " + userToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
-                                {"status":"PAID","items":[{"itemId":%d,"quantity":3}]}
+                                {"items":[{"itemId":%d,"quantity":3}]}
                                 """.formatted(itemId)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("PAID"))
+                .andExpect(jsonPath("$.status").value("CREATED"))
                 .andExpect(jsonPath("$.totalPrice").value(60.06));
+
+        //UPDATE status-200(ADMIN)
+        String adminToken = generateToken(1L, "ADMIN");
+        mockMvc.perform(put("/api/orders/{id}", orderId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status":"PAID"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAID"));
 
         //DELETE-204
         mockMvc.perform(delete("/api/orders/{id}", orderId)
@@ -303,5 +314,61 @@ public class OrderFlowIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isArray());
+    }
+
+    //403-USER cannot change the status
+    @Test
+    void update_shouldReturn403WhenUserChangesStatus() throws Exception {
+        Long orderId = createOrderAsUser();
+
+        mockMvc.perform(put("/api/orders/{id}", orderId)
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"PAID\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    //403-USER cannot change items once the order is no longer CREATED
+    @Test
+    void update_shouldReturn403WhenUserChangesItemsAfterCreated() throws Exception {
+        Long orderId = createOrderAsUser();
+        String adminToken = generateToken(1L, "ADMIN");
+
+        mockMvc.perform(put("/api/orders/{id}", orderId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"PAID\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/orders/{id}", orderId)
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"items":[{"itemId":%d,"quantity":5}]}
+                                """.formatted(itemId)))
+                .andExpect(status().isForbidden());
+    }
+
+    //200-USER can cancel their own order
+    @Test
+    void update_shouldAllowUserToCancel() throws Exception {
+        Long orderId = createOrderAsUser();
+
+        mockMvc.perform(put("/api/orders/{id}", orderId)
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"CANCELLED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+    }
+
+    private Long createOrderAsUser() throws Exception {
+        String json = mockMvc.perform(post("/api/orders")
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(createRequest())))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(json).get("id").asLong();
     }
 }

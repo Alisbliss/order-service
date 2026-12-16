@@ -24,6 +24,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -88,9 +89,12 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional
-    public OrderResponse update(Long id, OrderUpdateRequest updateRequest) {
+    public OrderResponse update(Long id, OrderUpdateRequest updateRequest, boolean isAdmin) {
         Order order = orderRepository.findById(id).orElseThrow(()
                 -> new ResourceNotFoundException("Order not found: " + id));
+        if (!isAdmin) {
+            enforceUserRestrictions(order, updateRequest);
+        }
         if (updateRequest.getStatus() != null) order.setStatus(updateRequest.getStatus());
         if (updateRequest.getItems() != null) {
             if (updateRequest.getItems().isEmpty()) {
@@ -135,6 +139,17 @@ public class OrderServiceImpl implements OrderService {
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
         return order.getUserId().equals(userId);
+    }
+
+    private void enforceUserRestrictions(Order order, OrderUpdateRequest request) {
+        if (request.getStatus() != null && request.getStatus() != OrderStatus.CANCELLED) {
+            throw new AccessDeniedException(
+                    "Only an administrator can change the order status to " + request.getStatus());
+        }
+        if (request.getItems() != null && order.getStatus() != OrderStatus.CREATED) {
+            throw new AccessDeniedException(
+                    "Order items can only be modified while the order is in CREATED status");
+        }
     }
 
     private BigDecimal recalculateTotal(Order order) {

@@ -27,6 +27,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -252,7 +253,7 @@ class OrderServiceImplTest {
         when(orderRepository.save(order)).thenReturn(order);
         when(userServiceClient.getByEmail("user@example.com")).thenReturn(userInfo());
         when(orderMapper.toResponse(order)).thenReturn(new OrderResponse());
-        orderService.update(1L, req);
+        orderService.update(1L, req, true);
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
         assertThat(order.getTotalPrice()).isEqualByComparingTo("60.06");
@@ -263,7 +264,7 @@ class OrderServiceImplTest {
     void update_shouldThrowWhenNotFound() {
         when(orderRepository.findById(99L)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> orderService.update(99L, new OrderUpdateRequest()))
+        assertThatThrownBy(() -> orderService.update(99L, new OrderUpdateRequest(), true))
                 .isInstanceOf(ResourceNotFoundException.class);
     }
 
@@ -274,10 +275,81 @@ class OrderServiceImplTest {
 
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
 
-        assertThatThrownBy(() -> orderService.update(1L, req))
+        assertThatThrownBy(() -> orderService.update(1L, req, true))
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("at least one item");
         verify(orderRepository, never()).save(any());
+    }
+
+    //update: USER restrictions(isAdmin=false)
+    @Test
+    void update_shouldThrowWhenUserChangesStatusToPaid() {
+        Order order = orderWithItems(1L, 5L);
+        OrderUpdateRequest req = OrderUpdateRequest.builder().status(OrderStatus.PAID).build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> orderService.update(1L, req, false))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("Only an administrator");
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void update_shouldThrowWhenUserChangesItemsAfterCreated() {
+        Order order = orderWithItems(1L, 5L);
+        order.setStatus(OrderStatus.PAID);
+        OrderUpdateRequest req = OrderUpdateRequest.builder()
+                .items(List.of(OrderItemCreateRequest.builder().itemId(1L).quantity(3).build()))
+                .build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+
+        assertThatThrownBy(() -> orderService.update(1L, req, false))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("CREATED");
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void update_shouldAllowUserToCancel() {
+        Order order = orderWithItems(1L, 5L);
+        OrderUpdateRequest req = OrderUpdateRequest.builder().status(OrderStatus.CANCELLED).build();
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderRepository.save(order)).thenReturn(order);
+        when(userServiceClient.getByEmail("user@example.com")).thenReturn(userInfo());
+        when(orderMapper.toResponse(order)).thenReturn(new OrderResponse());
+
+        orderService.update(1L, req, false);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        verify(orderRepository).save(order);
+    }
+
+    @Test
+    void update_shouldAllowUserToChangeItemsWhileCreated() {
+        Order order = orderWithItems(1L, 5L);
+        OrderUpdateRequest req = OrderUpdateRequest.builder()
+                .items(List.of(OrderItemCreateRequest.builder().itemId(1L).quantity(3).build()))
+                .build();
+
+        OrderItem newOi = new OrderItem();
+        newOi.setItem(item(1L, "0"));
+        newOi.setQuantity(3);
+
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        when(orderItemMapper.toEntity(any(OrderItemCreateRequest.class))).thenReturn(newOi);
+        when(itemRepository.findById(1L)).thenReturn(Optional.of(item(1L, "20.02")));
+        when(orderRepository.save(order)).thenReturn(order);
+        when(userServiceClient.getByEmail("user@example.com")).thenReturn(userInfo());
+        when(orderMapper.toResponse(order)).thenReturn(new OrderResponse());
+
+        orderService.update(1L, req, false);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.CREATED);
+        assertThat(order.getTotalPrice()).isEqualByComparingTo("60.06");
+        verify(orderRepository).save(order);
     }
 
     //delete

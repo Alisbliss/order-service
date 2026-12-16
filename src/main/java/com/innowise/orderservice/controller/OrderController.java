@@ -14,6 +14,8 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -35,13 +37,13 @@ public class OrderController {
     private final OrderService orderService;
 
     @PostMapping
-    @PreAuthorize("hasRole('ADMIN') or @orderService.isCurrentUser(#request.userEmail, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
+    @PreAuthorize("hasRole('ADMIN') or @orderSecurity.isCurrentUser(authentication, #request.userEmail)")
     public ResponseEntity<OrderResponse> create(@Valid @RequestBody OrderCreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(orderService.create(request));
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or @orderService.isOrderOwner(#id, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
+    @PreAuthorize("hasRole('ADMIN') or @orderSecurity.isOwner(authentication, #id)")
     public ResponseEntity<OrderResponse> getById(@PathVariable Long id) {
         return ResponseEntity.ok(orderService.getById(id));
     }
@@ -59,23 +61,28 @@ public class OrderController {
     }
 
     @GetMapping("/user/{userId}")
-    @PreAuthorize("hasRole('ADMIN') or #userId == authentication.principal.claims['userId']")
+    @PreAuthorize("hasRole('ADMIN') or @orderSecurity.isSelf(authentication, #userId)")
     public ResponseEntity<List<OrderResponse>> getByUserId(@PathVariable Long userId) {
         return ResponseEntity.ok(orderService.getByUserId(userId));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or @orderService.isOrderOwner(#id, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
+    @PreAuthorize("hasRole('ADMIN') or @orderSecurity.isOwner(authentication, #id)")
     public ResponseEntity<OrderResponse> update(
             @PathVariable Long id,
-            @Valid @RequestBody OrderUpdateRequest request) {
-        return ResponseEntity.ok(orderService.update(id, request));
+            @Valid @RequestBody OrderUpdateRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(orderService.update(id, request, isAdmin(jwt)));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN') or @orderService.isOrderOwner(#id, T(java.lang.Long).valueOf(authentication.principal.claims['userId'].toString()))")
+    @PreAuthorize("hasRole('ADMIN') or @orderSecurity.isOwner(authentication, #id)")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         orderService.delete(id);
         return ResponseEntity.noContent().build();
+    }
+
+    private boolean isAdmin(Jwt jwt) {
+        return jwt != null && "ADMIN".equals(jwt.getClaimAsString("role"));
     }
 }

@@ -16,7 +16,7 @@ public interface OrderService {
     OrderResponse getById(Long id);
     Page<OrderResponse> getAll(LocalDateTime createdFrom, LocalDateTime createdTo, Collection<OrderStatus> statuses, Pageable pageable);
     List<OrderResponse> getByUserId(Long userId);
-    OrderResponse update(Long id, OrderUpdateRequest request);
+    OrderResponse update(Long id, OrderUpdateRequest request, boolean isAdmin);
     void delete(Long id);
     boolean isCurrentUser(String userEmail, Long userId);
     boolean isOrderOwner(Long orderId, Long userId);
