@@ -27,11 +27,16 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service("orderService")
@@ -42,74 +47,92 @@ public class OrderServiceImpl implements OrderService {
     private final OrderMapper orderMapper;
     private final OrderItemMapper orderItemMapper;
     private final UserServiceClient userServiceClient;
+    private final TransactionTemplate transactionTemplate;
 
     @Override
-    @Transactional
     public OrderResponse create(Long userId, OrderCreateRequest request) {
         UserInfoResponse user = userServiceClient.getById(userId);
         if (Boolean.TRUE.equals(user.getUnavailable())) {
             throw new UserServiceUnavailableException(
                     "Cannot create order: user info is temporarily unavailable for id " + userId);
         }
-        Order order = orderMapper.toEntity(request);
-        order.setUserId(userId);
-        order.setStatus(OrderStatus.CREATED);
-        order.setDeleted(false);
-        order.setTotalPrice(recalculateTotal(order));
-
-        Order saved = orderRepository.save(order);
-        return toResponse(saved, user);
+        OrderResponse response = transactionTemplate.execute(status -> {
+            Order order = orderMapper.toEntity(request);
+            order.setUserId(userId);
+            order.setStatus(OrderStatus.CREATED);
+            order.setDeleted(false);
+            order.setTotalPrice(recalculateTotal(order));
+            return orderMapper.toResponse(orderRepository.save(order));
+        });
+        return attachUser(response, user);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public OrderResponse getById(Long id) {
-        Order order = orderRepository.findById(id).orElseThrow(()
-                -> new ResourceNotFoundException("Order not found: " + id));
-        UserInfoResponse user = userServiceClient.getById(order.getUserId());
-        return toResponse(order, user);
+        OrderResponse response = transactionTemplate.execute(status -> {
+            Order order = orderRepository.findById(id).orElseThrow(()
+                    -> new ResourceNotFoundException("Order not found: " + id));
+            return orderMapper.toResponse(order);
+        });
+        UserInfoResponse user = userServiceClient.getById(response.getUserId());
+        return attachUser(response, user);
     }
 
     @Override
-    @Transactional(readOnly = true)
     public Page<OrderResponse> getAll(LocalDateTime from, LocalDateTime to,
                               Collection<OrderStatus> statuses, Pageable pageable) {
-        return orderRepository.findAll(OrderSpecification.filter(from, to, statuses), pageable)
-                .map(order -> toResponse(order, userServiceClient.getById(order.getUserId())));
+        Page<OrderResponse> responses = transactionTemplate.execute(status ->
+                orderRepository.findAll(OrderSpecification.filter(from, to, statuses), pageable)
+                        .map(orderMapper::toResponse));
+        Map<Long, UserInfoResponse> users = loadUsers(
+                responses.getContent().stream().map(OrderResponse::getUserId).toList());
+        responses.forEach(response -> attachUser(response, users.get(response.getUserId())));
+        return responses;
     }
 
     @Override
-    @Transactional(readOnly = true)
     public List<OrderResponse> getByUserId(Long userId) {
-        return orderRepository.findAllByUserId(userId).stream()
-                .map(order -> toResponse(order, userServiceClient.getById(order.getUserId())))
-                .toList();
+        List<OrderResponse> responses = transactionTemplate.execute(status ->
+                orderRepository.findAllByUserId(userId).stream()
+                        .map(orderMapper::toResponse)
+                        .toList());
+        Map<Long, UserInfoResponse> users = loadUsers(
+                responses.stream().map(OrderResponse::getUserId).toList());
+        responses.forEach(response -> attachUser(response, users.get(response.getUserId())));
+        return responses;
+    }
+
+    private Map<Long, UserInfoResponse> loadUsers(List<Long> userIds) {
+        return userIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toMap(Function.identity(), userServiceClient::getById));
     }
 
     @Override
-    @Transactional
     public OrderResponse update(Long id, OrderUpdateRequest updateRequest, boolean isAdmin) {
-        Order order = orderRepository.findById(id).orElseThrow(()
-                -> new ResourceNotFoundException("Order not found: " + id));
-        if (!isAdmin) {
-            enforceUserRestrictions(order, updateRequest);
-        }
-        if (updateRequest.getStatus() != null) order.setStatus(updateRequest.getStatus());
-        if (updateRequest.getItems() != null) {
-            if (updateRequest.getItems().isEmpty()) {
-                throw new BusinessException("Order must contain at least one item");
+        OrderResponse response = transactionTemplate.execute(status -> {
+            Order order = orderRepository.findById(id).orElseThrow(()
+                    -> new ResourceNotFoundException("Order not found: " + id));
+            if (!isAdmin) {
+                enforceUserRestrictions(order, updateRequest);
             }
-            order.getItems().clear();
-            for (OrderItemCreateRequest itemReq : updateRequest.getItems()) {
-                OrderItem orderItem = orderItemMapper.toEntity(itemReq);
-                order.getItems().add(orderItem);
+            if (updateRequest.getStatus() != null) order.setStatus(updateRequest.getStatus());
+            if (updateRequest.getItems() != null) {
+                if (updateRequest.getItems().isEmpty()) {
+                    throw new BusinessException("Order must contain at least one item");
+                }
+                order.getItems().clear();
+                for (OrderItemCreateRequest itemReq : updateRequest.getItems()) {
+                    OrderItem orderItem = orderItemMapper.toEntity(itemReq);
+                    order.getItems().add(orderItem);
+                }
+                order.setTotalPrice(recalculateTotal(order));
             }
-            order.setTotalPrice(recalculateTotal(order));
-        }
-
-        Order saved = orderRepository.save(order);
-        UserInfoResponse user = userServiceClient.getById(saved.getUserId());
-        return toResponse(saved, user);
+            return orderMapper.toResponse(orderRepository.save(order));
+        });
+        UserInfoResponse user = userServiceClient.getById(response.getUserId());
+        return attachUser(response, user);
     }
 
     @Override
@@ -161,10 +184,9 @@ public class OrderServiceImpl implements OrderService {
         return total;
     }
 
-    private OrderResponse toResponse(Order order, UserInfoResponse user) {
-        OrderResponse response = orderMapper.toResponse(order);
+    private OrderResponse attachUser(OrderResponse response, UserInfoResponse user) {
         if (Boolean.TRUE.equals(user.getUnavailable())) {
-            user.setId(order.getUserId());
+            user.setId(response.getUserId());
         }
         response.setUser(user);
         return response;

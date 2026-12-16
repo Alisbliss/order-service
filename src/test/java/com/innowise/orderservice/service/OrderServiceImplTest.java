@@ -18,6 +18,7 @@ import com.innowise.orderservice.mapper.OrderMapper;
 import com.innowise.orderservice.repository.ItemRepository;
 import com.innowise.orderservice.repository.OrderRepository;
 import com.innowise.orderservice.service.impl.OrderServiceImpl;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -28,6 +29,8 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -38,8 +41,11 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -51,7 +57,16 @@ class OrderServiceImplTest {
     @Mock private OrderMapper orderMapper;
     @Mock private OrderItemMapper orderItemMapper;
     @Mock private UserServiceClient userServiceClient;
+    @Mock private TransactionTemplate transactionTemplate;
     @InjectMocks private OrderServiceImpl orderService;
+
+    @BeforeEach
+    void runCallbacksOfTransactionTemplate() {
+        lenient().when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
+            TransactionCallback<?> callback = invocation.getArgument(0);
+            return callback.doInTransaction(null);
+        });
+    }
 
     private OrderCreateRequest createRequest() {
         return OrderCreateRequest.builder()
@@ -90,6 +105,12 @@ class OrderServiceImplTest {
         oi.setOrder(o);
         o.setItems(new ArrayList<>(List.of(oi)));
         return o;
+    }
+
+    private OrderResponse mappedResponse(Long userId) {
+        OrderResponse response = new OrderResponse();
+        response.setUserId(userId);
+        return response;
     }
 
     //create
@@ -176,6 +197,7 @@ class OrderServiceImplTest {
         Order order = orderWithItems(1L, 5L);
         UserInfoResponse user = userInfo();
         OrderResponse response = new OrderResponse();
+        response.setUserId(5L);
 
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
         when(userServiceClient.getById(5L)).thenReturn(user);
@@ -203,6 +225,7 @@ class OrderServiceImplTest {
         Page<Order> page = new PageImpl<>(List.of(order), pageable, 1);
         UserInfoResponse user = userInfo();
         OrderResponse response = new OrderResponse();
+        response.setUserId(5L);
 
         when(orderRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), eq(pageable)))
                 .thenReturn(page);
@@ -215,12 +238,41 @@ class OrderServiceImplTest {
         assertThat(result.getContent().get(0)).isSameAs(response);
     }
 
+    //lists: a page of orders fetches each distinct user only once
+    @Test
+    void getAll_shouldFetchEachDistinctUserOnce() {
+        Pageable pageable = PageRequest.of(0, 20);
+        Order o1 = orderWithItems(1L, 5L);
+        Order o2 = orderWithItems(2L, 5L);
+        Order o3 = orderWithItems(3L, 6L);
+        Page<Order> page = new PageImpl<>(List.of(o1, o2, o3), pageable, 3);
+
+        when(orderRepository.findAll(any(org.springframework.data.jpa.domain.Specification.class), eq(pageable)))
+                .thenReturn(page);
+        when(userServiceClient.getById(5L)).thenReturn(userInfo());
+        when(userServiceClient.getById(6L)).thenReturn(UserInfoResponse.builder().id(6L).build());
+        when(orderMapper.toResponse(any(Order.class))).thenAnswer(invocation -> {
+            Order source = invocation.getArgument(0);
+            OrderResponse mapped = new OrderResponse();
+            mapped.setUserId(source.getUserId());
+            return mapped;
+        });
+
+        Page<OrderResponse> result = orderService.getAll(null, null, null, pageable);
+
+        assertThat(result.getTotalElements()).isEqualTo(3);
+        verify(userServiceClient, times(1)).getById(5L);
+        verify(userServiceClient, times(1)).getById(6L);
+        verify(userServiceClient, times(2)).getById(anyLong());
+    }
+
     //getByUserId
     @Test
     void getByUserId_shouldReturnListWithUserInfo() {
         Order order = orderWithItems(1L, 5L);
         UserInfoResponse user = userInfo();
         OrderResponse response = new OrderResponse();
+        response.setUserId(5L);
 
         when(orderRepository.findAllByUserId(5L)).thenReturn(List.of(order));
         when(userServiceClient.getById(5L)).thenReturn(user);
@@ -229,6 +281,30 @@ class OrderServiceImplTest {
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0)).isSameAs(response);
+    }
+
+    //lists: each distinct user is fetched only once
+    @Test
+    void getByUserId_shouldFetchEachDistinctUserOnce() {
+        Order o1 = orderWithItems(1L, 5L);
+        Order o2 = orderWithItems(2L, 5L);
+        Order o3 = orderWithItems(3L, 6L);
+
+        when(orderRepository.findAllByUserId(5L)).thenReturn(List.of(o1, o2, o3));
+        when(userServiceClient.getById(5L)).thenReturn(userInfo());
+        when(userServiceClient.getById(6L)).thenReturn(UserInfoResponse.builder().id(6L).build());
+        when(orderMapper.toResponse(any(Order.class))).thenAnswer(invocation -> {
+            Order source = invocation.getArgument(0);
+            OrderResponse mapped = new OrderResponse();
+            mapped.setUserId(source.getUserId());
+            return mapped;
+        });
+        List<OrderResponse> result = orderService.getByUserId(5L);
+
+        assertThat(result).hasSize(3);
+        verify(userServiceClient, times(1)).getById(5L);
+        verify(userServiceClient, times(1)).getById(6L);
+        verify(userServiceClient, times(2)).getById(anyLong());
     }
 
     //update
@@ -249,7 +325,7 @@ class OrderServiceImplTest {
         when(itemRepository.findById(1L)).thenReturn(Optional.of(item(1L, "20.02")));
         when(orderRepository.save(order)).thenReturn(order);
         when(userServiceClient.getById(5L)).thenReturn(userInfo());
-        when(orderMapper.toResponse(order)).thenReturn(new OrderResponse());
+        when(orderMapper.toResponse(order)).thenReturn(mappedResponse(5L));
         orderService.update(1L, req, true);
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
@@ -316,7 +392,7 @@ class OrderServiceImplTest {
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
         when(userServiceClient.getById(5L)).thenReturn(userInfo());
-        when(orderMapper.toResponse(order)).thenReturn(new OrderResponse());
+        when(orderMapper.toResponse(order)).thenReturn(mappedResponse(5L));
 
         orderService.update(1L, req, false);
 
@@ -340,7 +416,7 @@ class OrderServiceImplTest {
         when(itemRepository.findById(1L)).thenReturn(Optional.of(item(1L, "20.02")));
         when(orderRepository.save(order)).thenReturn(order);
         when(userServiceClient.getById(5L)).thenReturn(userInfo());
-        when(orderMapper.toResponse(order)).thenReturn(new OrderResponse());
+        when(orderMapper.toResponse(order)).thenReturn(mappedResponse(5L));
 
         orderService.update(1L, req, false);
 

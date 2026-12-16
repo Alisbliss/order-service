@@ -4,6 +4,13 @@ server:
 spring:
   application:
     name: order-service
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 3000
+            read-timeout: 3000
   datasource:
     driver-class-name: org.postgresql.Driver
     url: ${DB_URL:jdbc:postgresql://localhost:5432/orderdb}
@@ -55,10 +62,6 @@ resilience4j:
         ignore-exceptions:
           - feign.FeignException$NotFound
           - feign.FeignException$UnprocessableEntity
-  timelimiter:
-    instances:
-      userService:
-        timeout-duration: 3s
 
 management:
   endpoints:
