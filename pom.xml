@@ -30,6 +30,18 @@
         <java.version>21</java.version>
         <sonar.maven.plugin.version>3.11.0.3922</sonar.maven.plugin.version>
         <jacoco.version>0.8.12</jacoco.version>
+
+        <sonar.organization>alisbliss</sonar.organization>
+        <sonar.projectKey>Alisbliss_order-service</sonar.projectKey>
+        <sonar.projectName>order-service</sonar.projectName>
+        <sonar.host.url>https://sonarcloud.io</sonar.host.url>
+        <sonar.sourceEncoding>UTF-8</sonar.sourceEncoding>
+        <sonar.sources>src/main/java</sonar.sources>
+        <sonar.tests>src/test/java</sonar.tests>
+        <sonar.java.binaries>target/classes</sonar.java.binaries>
+        <sonar.coverage.jacoco.xmlReportPaths>target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+        <sonar.exclusions>**/dto/**,**/config/**</sonar.exclusions>
+        <sonar.coverage.exclusions>**/dto/**,**/entity/**,**/config/**,**/repository/**,**/mapper/**,**/exception/ErrorResponse.java,**/OrderServiceApplication.java</sonar.coverage.exclusions>
     </properties>
     <dependencies>
         <dependency>
