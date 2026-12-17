@@ -7,6 +7,7 @@ import com.innowise.orderservice.dto.OrderItemCreateRequest;
 import com.innowise.orderservice.entity.Item;
 import com.innowise.orderservice.entity.Order;
 import com.innowise.orderservice.entity.OrderStatus;
+import com.innowise.orderservice.kafka.event.PaymentCompletedEvent;
 import com.innowise.orderservice.repository.ItemRepository;
 import com.innowise.orderservice.repository.OrderRepository;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
@@ -17,11 +18,13 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -32,6 +35,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.ObjectMapper;
 
@@ -42,6 +46,7 @@ import java.util.Objects;
 import static com.github.tomakehurst.wiremock.client.WireMock.exactly;
 import static com.github.tomakehurst.wiremock.client.WireMock.moreThanOrExactly;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -68,6 +73,9 @@ public class OrderFlowIntegrationTest {
             .withExposedPorts(6379)
             .waitingFor(Wait.forListeningPort());
 
+    @Container
+    static KafkaContainer kafka = new KafkaContainer("apache/kafka:3.7.0");
+
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
@@ -76,9 +84,9 @@ public class OrderFlowIntegrationTest {
         registry.add("spring.data.redis.host", redis::getHost);
         registry.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
         registry.add("spring.cache.type", () -> "redis");
-        registry.add("spring.kafka.listener.auto-startup", () -> "false");
+        registry.add("spring.kafka.bootstrap-servers", kafka::getBootstrapServers);
         registry.add("user-service.url", () -> "http://localhost:" + wireMock.port());
-        // let the circuit breaker open after a few failures instead of the default 100 calls
+        //let the circuit breaker open after a few failures instead of the default 100 calls
         registry.add("resilience4j.circuitbreaker.instances.userService.minimum-number-of-calls", () -> "5");
     }
 
@@ -106,6 +114,8 @@ public class OrderFlowIntegrationTest {
     @Autowired private CacheManager cacheManager;
     @Autowired private JdbcTemplate jdbcTemplate;
     @Autowired private CircuitBreakerRegistry circuitBreakerRegistry;
+    @Autowired private KafkaTemplate<String, String> kafkaTemplate;
+    @Value("${spring.kafka.topic.payment-events}") private String paymentEventsTopic;
 
     private String userToken;
     private Long itemId;
@@ -492,6 +502,50 @@ public class OrderFlowIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].userId").value(7));
+    }
+
+    //Kafka: the listener updates the order status
+    @Test
+    void onPaymentCompleted_shouldMarkOrderPaidOnSuccess() throws Exception {
+        Order order = saveOrder(5L);
+        publishPaymentCompleted(order.getId(), "SUCCESS");
+
+        awaitOrderStatus(order.getId(), OrderStatus.PAID);
+    }
+
+    @Test
+    void onPaymentCompleted_shouldCancelOrderOnFailure() throws Exception {
+        Order order = saveOrder(5L);
+        publishPaymentCompleted(order.getId(), "FAILED");
+
+        awaitOrderStatus(order.getId(), OrderStatus.CANCELLED);
+    }
+
+    private void publishPaymentCompleted(Long orderId, String status) throws Exception {
+        PaymentCompletedEvent event = PaymentCompletedEvent.builder()
+                .eventId("event-" + orderId)
+                .eventType("PAYMENT_COMPLETED")
+                .paymentId("payment-" + orderId)
+                .orderId(orderId)
+                .userId(5L)
+                .status(status)
+                .build();
+        //order-service has no producer config, KafkaTemplate publish the same JSON that payment-service's producer emits
+        kafkaTemplate.send(paymentEventsTopic, String.valueOf(orderId),
+                objectMapper.writeValueAsString(event));
+    }
+
+    private void awaitOrderStatus(Long orderId, OrderStatus expected) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 30_000;
+        OrderStatus current = null;
+        while (System.currentTimeMillis() < deadline) {
+            current = orderRepository.findById(orderId).map(Order::getStatus).orElse(null);
+            if (current == expected) {
+                return;
+            }
+            Thread.sleep(250);
+        }
+        fail("Order " + orderId + " did not reach " + expected + " (was " + current + ")");
     }
 
     private Long createOrderAsUser() throws Exception {
