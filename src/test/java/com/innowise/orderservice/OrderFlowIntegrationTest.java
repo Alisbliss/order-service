@@ -519,6 +519,16 @@ public class OrderFlowIntegrationTest {
         awaitOrderStatus(order.getId(), OrderStatus.PAYMENT_FAILED);
     }
 
+    //Kafka: a malformed record must not break the consumer
+    @Test
+    void onPaymentCompleted_shouldSurviveMalformedRecordAndProcessNext() throws Exception {
+        Order order = saveOrder(5L);
+        kafkaTemplate.send(paymentEventsTopic, String.valueOf(order.getId()), "{not-a-valid-json");
+        publishPaymentCompleted(order.getId(), "SUCCESS");
+
+        awaitOrderStatus(order.getId(), OrderStatus.PAID);
+    }
+
     private void publishPaymentCompleted(Long orderId, String status) throws Exception {
         PaymentCompletedEvent event = PaymentCompletedEvent.builder()
                 .eventId("event-" + orderId)
