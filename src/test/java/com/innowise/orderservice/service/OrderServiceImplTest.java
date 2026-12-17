@@ -268,29 +268,34 @@ class OrderServiceImplTest {
 
     //getByUserId
     @Test
-    void getByUserId_shouldReturnListWithUserInfo() {
+    void getByUserId_shouldReturnPageWithUserInfo() {
+        Pageable pageable = PageRequest.of(0, 20);
         Order order = orderWithItems(1L, 5L);
         UserInfoResponse user = userInfo();
         OrderResponse response = new OrderResponse();
         response.setUserId(5L);
+        Page<Order> page = new PageImpl<>(List.of(order), pageable, 1);
 
-        when(orderRepository.findAllByUserId(5L)).thenReturn(List.of(order));
+        when(orderRepository.findAllByUserId(5L, pageable)).thenReturn(page);
         when(userServiceClient.getById(5L)).thenReturn(user);
         when(orderMapper.toResponse(order)).thenReturn(response);
-        List<OrderResponse> result = orderService.getByUserId(5L);
 
-        assertThat(result).hasSize(1);
-        assertThat(result.get(0)).isSameAs(response);
+        Page<OrderResponse> result = orderService.getByUserId(5L, pageable);
+
+        assertThat(result.getContent()).hasSize(1);
+        assertThat(result.getContent().get(0)).isSameAs(response);
     }
 
     //lists: each distinct user is fetched only once
     @Test
     void getByUserId_shouldFetchEachDistinctUserOnce() {
+        Pageable pageable = PageRequest.of(0, 20);
         Order o1 = orderWithItems(1L, 5L);
         Order o2 = orderWithItems(2L, 5L);
         Order o3 = orderWithItems(3L, 6L);
+        Page<Order> page = new PageImpl<>(List.of(o1, o2, o3), pageable, 3);
 
-        when(orderRepository.findAllByUserId(5L)).thenReturn(List.of(o1, o2, o3));
+        when(orderRepository.findAllByUserId(5L, pageable)).thenReturn(page);
         when(userServiceClient.getById(5L)).thenReturn(userInfo());
         when(userServiceClient.getById(6L)).thenReturn(UserInfoResponse.builder().id(6L).build());
         when(orderMapper.toResponse(any(Order.class))).thenAnswer(invocation -> {
@@ -299,9 +304,10 @@ class OrderServiceImplTest {
             mapped.setUserId(source.getUserId());
             return mapped;
         });
-        List<OrderResponse> result = orderService.getByUserId(5L);
 
-        assertThat(result).hasSize(3);
+        Page<OrderResponse> result = orderService.getByUserId(5L, pageable);
+
+        assertThat(result.getContent()).hasSize(3);
         verify(userServiceClient, times(1)).getById(5L);
         verify(userServiceClient, times(1)).getById(6L);
         verify(userServiceClient, times(2)).getById(anyLong());

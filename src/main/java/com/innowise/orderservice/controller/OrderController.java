@@ -29,7 +29,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/orders")
@@ -55,18 +54,20 @@ public class OrderController {
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<Page<OrderResponse>> getAll(
             @RequestParam(required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
             @RequestParam(required = false)
-            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
-            @RequestParam(required = false) Collection<OrderStatus> statuses,
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate,
+            @RequestParam(required = false) Collection<OrderStatus> status,
             @PageableDefault(size = 20, sort = "id") Pageable pageable) {
-        return ResponseEntity.ok(orderService.getAll(from, to, statuses, pageable));
+        return ResponseEntity.ok(orderService.getAll(startDate, endDate, status, pageable));
     }
 
     @GetMapping("/user/{userId}")
-    @PreAuthorize("hasRole('ADMIN') or @orderSecurity.isSelf(authentication, #userId)")
-    public ResponseEntity<List<OrderResponse>> getByUserId(@PathVariable Long userId) {
-        return ResponseEntity.ok(orderService.getByUserId(userId));
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<Page<OrderResponse>> getByUserId(
+            @PathVariable Long userId,
+            @PageableDefault(size = 20, sort = "id") Pageable pageable) {
+        return ResponseEntity.ok(orderService.getByUserId(userId, pageable));
     }
 
     @PutMapping("/{id}")

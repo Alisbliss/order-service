@@ -472,16 +472,14 @@ public class OrderFlowIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    //GET user/{userId}: owner-200
+    //GET user/{userId}: ADMIN only - a USER is forbidden, even for their own id
     @Test
-    void getByUserId_shouldReturnOrdersForOwner() throws Exception {
+    void getByUserId_shouldReturn403ForUser() throws Exception {
         saveOrder(5L);
 
         mockMvc.perform(get("/api/orders/user/{userId}", 5)
                         .header("Authorization", "Bearer " + userToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isArray())
-                .andExpect(jsonPath("$[0].userId").value(5));
+                .andExpect(status().isForbidden());
     }
 
     //GET user/{userId}: another user-403
@@ -492,7 +490,7 @@ public class OrderFlowIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
-    //GET user/{userId}: admin-200
+    //GET user/{userId}: admin-200 (paginated)
     @Test
     void getByUserId_shouldReturn200ForAdmin() throws Exception {
         saveOrder(7L);
@@ -501,7 +499,7 @@ public class OrderFlowIntegrationTest {
         mockMvc.perform(get("/api/orders/user/{userId}", 7)
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].userId").value(7));
+                .andExpect(jsonPath("$.content[0].userId").value(7));
     }
 
     //Kafka: the listener updates the order status

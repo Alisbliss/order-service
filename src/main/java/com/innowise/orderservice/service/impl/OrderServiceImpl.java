@@ -91,13 +91,12 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
-    public List<OrderResponse> getByUserId(Long userId) {
-        List<OrderResponse> responses = transactionTemplate.execute(status ->
-                orderRepository.findAllByUserId(userId).stream()
-                        .map(orderMapper::toResponse)
-                        .toList());
+    public Page<OrderResponse> getByUserId(Long userId, Pageable pageable) {
+        Page<OrderResponse> responses = transactionTemplate.execute(status ->
+                orderRepository.findAllByUserId(userId, pageable)
+                        .map(orderMapper::toResponse));
         Map<Long, UserInfoResponse> users = loadUsers(
-                responses.stream().map(OrderResponse::getUserId).toList());
+                responses.getContent().stream().map(OrderResponse::getUserId).toList());
         responses.forEach(response -> attachUser(response, users.get(response.getUserId())));
         return responses;
     }
