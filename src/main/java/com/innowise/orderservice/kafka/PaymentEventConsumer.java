@@ -59,7 +59,7 @@ public class PaymentEventConsumer {
         }
         return switch (paymentStatus.toUpperCase()) {
             case "SUCCESS" -> OrderStatus.PAID;
-            case "FAILED" -> OrderStatus.CANCELLED;
+            case "FAILED" -> OrderStatus.PAYMENT_FAILED;
             default -> null;
         };
     }

@@ -51,12 +51,22 @@ class PaymentEventConsumerTest {
     }
 
     @Test
-    void onPaymentCompleted_shouldCancelOrderForFailed() {
+    void onPaymentCompleted_shouldMarkOrderPaymentFailedForFailed() {
         Order order = order(1L, OrderStatus.CREATED);
         when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
         consumer.onPaymentCompleted(event(1L, "FAILED"));
 
-        assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAYMENT_FAILED);
+        verify(orderRepository).save(order);
+    }
+
+    @Test
+    void onPaymentCompleted_shouldAllowRetryAfterPaymentFailed() {
+        Order order = order(1L, OrderStatus.PAYMENT_FAILED);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        consumer.onPaymentCompleted(event(1L, "SUCCESS"));
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
         verify(orderRepository).save(order);
     }
 

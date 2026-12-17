@@ -514,11 +514,11 @@ public class OrderFlowIntegrationTest {
     }
 
     @Test
-    void onPaymentCompleted_shouldCancelOrderOnFailure() throws Exception {
+    void onPaymentCompleted_shouldMarkOrderPaymentFailedOnFailure() throws Exception {
         Order order = saveOrder(5L);
         publishPaymentCompleted(order.getId(), "FAILED");
 
-        awaitOrderStatus(order.getId(), OrderStatus.CANCELLED);
+        awaitOrderStatus(order.getId(), OrderStatus.PAYMENT_FAILED);
     }
 
     private void publishPaymentCompleted(Long orderId, String status) throws Exception {
