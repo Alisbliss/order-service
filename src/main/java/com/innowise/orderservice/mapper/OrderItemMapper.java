@@ -20,7 +20,9 @@ public interface OrderItemMapper {
 
     @Named("longToItem")
     default Item longToItem(Long itemId) {
-        if (itemId == null) return null;
+        if (itemId == null) {
+            return null;
+        }
         Item item = new Item();
         item.setId(itemId);
         return item;

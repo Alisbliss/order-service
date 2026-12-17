@@ -17,9 +17,15 @@ public final class OrderSpecification {
                                               Collection<OrderStatus> statuses) {
         return (root, query, cb) -> {
             ArrayList<Predicate> predicates = new ArrayList<Predicate>();
-            if (from != null) predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), from));
-            if (to != null) predicates.add(cb.lessThanOrEqualTo(root.get("createdAt"), to));
-            if (statuses != null && !statuses.isEmpty()) predicates.add(root.get("status").in(statuses));
+            if (from != null) {
+                predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), from));
+            }
+            if (to != null) {
+                predicates.add(cb.lessThanOrEqualTo(root.get("createdAt"), to));
+            }
+            if (statuses != null && !statuses.isEmpty()) {
+                predicates.add(root.get("status").in(statuses));
+            }
             return predicates.isEmpty() ? null : cb.and(predicates.toArray(Predicate[]::new));
         };
     }

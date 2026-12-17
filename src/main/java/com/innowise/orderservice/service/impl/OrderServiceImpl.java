@@ -117,7 +117,9 @@ public class OrderServiceImpl implements OrderService {
             if (!isAdmin) {
                 enforceUserRestrictions(order, updateRequest);
             }
-            if (updateRequest.getStatus() != null) order.setStatus(updateRequest.getStatus());
+            if (updateRequest.getStatus() != null) {
+                order.setStatus(updateRequest.getStatus());
+            }
             if (updateRequest.getItems() != null) {
                 if (updateRequest.getItems().isEmpty()) {
                     throw new BusinessException("Order must contain at least one item");
@@ -146,7 +148,9 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional(readOnly = true)
     public boolean isOrderOwner(Long orderId, Long userId) {
-        if (orderId == null || userId == null) return false;
+        if (orderId == null || userId == null) {
+            return false;
+        }
         Order order = orderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + orderId));
         return order.getUserId().equals(userId);
