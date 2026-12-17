@@ -156,6 +156,44 @@ public class OrderServiceImpl implements OrderService {
         return order.getUserId().equals(userId);
     }
 
+    @Override
+    @Transactional
+    public void applyPaymentResult(Long orderId, String paymentStatus) {
+        OrderStatus targetStatus = mapPaymentStatus(paymentStatus);
+        if (targetStatus == null) {
+            log.warn("Unsupported payment status '{}' for order {}", paymentStatus, orderId);
+            return;
+        }
+        Order order = orderRepository.findById(orderId).orElse(null);
+        if (order == null) {
+            log.warn("Order {} from payment event not found", orderId);
+            return;
+        }
+        if (order.getStatus() == OrderStatus.DELIVERED || order.getStatus() == OrderStatus.CANCELLED) {
+            log.info("Order {} is in terminal status {}, ignoring payment result '{}'",
+                    orderId, order.getStatus(), paymentStatus);
+            return;
+        }
+        if (order.getStatus() == targetStatus) {
+            log.info("Order {} already has status {}, skipping duplicate payment result", orderId, targetStatus);
+            return;
+        }
+        order.setStatus(targetStatus);
+        orderRepository.save(order);
+        log.info("Order {} status updated to {} by payment result '{}'", orderId, targetStatus, paymentStatus);
+    }
+
+    private OrderStatus mapPaymentStatus(String paymentStatus) {
+        if (paymentStatus == null) {
+            return null;
+        }
+        return switch (paymentStatus.toUpperCase()) {
+            case "SUCCESS" -> OrderStatus.PAID;
+            case "FAILED" -> OrderStatus.PAYMENT_FAILED;
+            default -> null;
+        };
+    }
+
     private void enforceUserRestrictions(Order order, OrderUpdateRequest request) {
         if (request.getStatus() != null && request.getStatus() != OrderStatus.CANCELLED) {
             throw new AccessDeniedException(

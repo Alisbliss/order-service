@@ -455,4 +455,78 @@ class OrderServiceImplTest {
                 .isInstanceOf(UserServiceUnavailableException.class);
         verify(orderRepository, never()).save(any());
     }
+
+    //applyPaymentResult(Kafka listener delegates here)
+    private Order orderWithStatus(Long id, OrderStatus status) {
+        Order order = new Order();
+        order.setId(id);
+        order.setUserId(5L);
+        order.setStatus(status);
+        return order;
+    }
+
+    @Test
+    void applyPaymentResult_shouldSetPaidOnSuccess() {
+        Order order = orderWithStatus(1L, OrderStatus.CREATED);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        orderService.applyPaymentResult(1L, "SUCCESS");
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
+        verify(orderRepository).save(order);
+    }
+
+    @Test
+    void applyPaymentResult_shouldSetPaymentFailedOnFailure() {
+        Order order = orderWithStatus(1L, OrderStatus.CREATED);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        orderService.applyPaymentResult(1L, "FAILED");
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAYMENT_FAILED);
+        verify(orderRepository).save(order);
+    }
+
+    @Test
+    void applyPaymentResult_shouldAllowRetryAfterPaymentFailed() {
+        Order order = orderWithStatus(1L, OrderStatus.PAYMENT_FAILED);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        orderService.applyPaymentResult(1L, "SUCCESS");
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PAID);
+        verify(orderRepository).save(order);
+    }
+
+    @Test
+    void applyPaymentResult_shouldIgnoreTerminalStatus() {
+        Order order = orderWithStatus(1L, OrderStatus.CANCELLED);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        orderService.applyPaymentResult(1L, "SUCCESS");
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void applyPaymentResult_shouldIgnoreDuplicateStatus() {
+        Order order = orderWithStatus(1L, OrderStatus.PAID);
+        when(orderRepository.findById(1L)).thenReturn(Optional.of(order));
+        orderService.applyPaymentResult(1L, "SUCCESS");
+
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void applyPaymentResult_shouldDoNothingForUnsupportedStatus() {
+        orderService.applyPaymentResult(1L, "PENDING");
+
+        verify(orderRepository, never()).findById(anyLong());
+        verify(orderRepository, never()).save(any());
+    }
+
+    @Test
+    void applyPaymentResult_shouldDoNothingWhenOrderNotFound() {
+        when(orderRepository.findById(99L)).thenReturn(Optional.empty());
+        orderService.applyPaymentResult(99L, "SUCCESS");
+
+        verify(orderRepository, never()).save(any());
+    }
 }

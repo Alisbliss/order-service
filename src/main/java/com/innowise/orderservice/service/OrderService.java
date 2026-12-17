@@ -19,4 +19,5 @@ public interface OrderService {
     OrderResponse update(Long id, OrderUpdateRequest request, boolean isAdmin);
     void delete(Long id);
     boolean isOrderOwner(Long orderId, Long userId);
+    void applyPaymentResult(Long orderId, String paymentStatus);
 }
