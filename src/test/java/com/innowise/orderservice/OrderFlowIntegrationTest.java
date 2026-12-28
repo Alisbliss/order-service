@@ -124,7 +124,7 @@ public class OrderFlowIntegrationTest {
     void setUp() {
         jdbcTemplate.execute("DELETE FROM orders");
         itemRepository.deleteAll();
-        Objects.requireNonNull(cacheManager.getCache("users")).clear();
+        Objects.requireNonNull(cacheManager.getCache("userInfo")).clear();
         circuitBreakerRegistry.circuitBreaker("userService").reset();
 
         Item item = itemRepository.save(Item.builder()
@@ -140,6 +140,7 @@ public class OrderFlowIntegrationTest {
                     .header("alg", "RS256")
                     .claim("userId", userId)
                     .claim("role", role)
+                    .claim("type", "access")
                     .build();
         });
         this.userToken = "token-5-USER";
@@ -293,7 +294,7 @@ public class OrderFlowIntegrationTest {
                         .content(objectMapper.writeValueAsString(createRequest())))
                 .andExpect(status().isCreated());
 
-        var cache = Objects.requireNonNull(cacheManager.getCache("users"));
+        var cache = Objects.requireNonNull(cacheManager.getCache("userInfo"));
         assertThat(cache.get(5L)).isNotNull();
     }
 
@@ -307,7 +308,7 @@ public class OrderFlowIntegrationTest {
         order.setDeleted(false);
         Order saved = orderRepository.save(order);
 
-        Objects.requireNonNull(cacheManager.getCache("users")).clear();
+        Objects.requireNonNull(cacheManager.getCache("userInfo")).clear();
         WireMock.stubFor(WireMock.get(WireMock.urlPathMatching("/api/users/[0-9]+"))
                 .willReturn(WireMock.aResponse().withStatus(500)));
 
@@ -438,7 +439,7 @@ public class OrderFlowIntegrationTest {
                     .andExpect(status().isCreated());
         }
 
-        // two orders created, but user-service was called only once
+        //two orders created, but user-service was called only once
         wireMock.verify(exactly(1),
                 WireMock.getRequestedFor(WireMock.urlPathMatching("/api/users/[0-9]+")));
     }

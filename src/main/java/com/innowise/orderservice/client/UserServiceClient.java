@@ -15,7 +15,7 @@ public class UserServiceClient {
     private static final Logger log = LoggerFactory.getLogger(UserServiceClient.class);
     private final UserClient userClient;
 
-    @Cacheable(value = "users", key = "#id", unless = "#result.unavailable")
+    @Cacheable(value = "userInfo", key = "#id", unless = "#result.unavailable")
     @CircuitBreaker(name = "userService", fallbackMethod = "fallbackGetById")
     public UserInfoResponse getById(Long id) {
         return userClient.getById(id);
